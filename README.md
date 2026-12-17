@@ -18,9 +18,11 @@ Order systems often fail at the dual-write boundary (database commit vs event pu
 | Retry + DLQ (Postgres + Kafka topic) | Done (simplified) |
 | Structured logging + correlation id | Done |
 | Unit tests for critical path | Done |
+| CI “integration” critical-path (in-memory fakes) | Done — **not** real Kafka/Postgres |
 | Docker Compose (Postgres, Redis, Redpanda, API) | Done |
 | GitHub Actions lint/test/build | Done |
-| Schema migrations (vs `synchronize`) | **Next** |
+| Schema migrations (vs TypeORM `synchronize`) | **Next** (sync remains demo-only) |
+| Real broker/DB integration in CI | **Next** |
 | Retry topics / delayed redrive tooling | **Next** |
 | Metrics / tracing backends | **Not claimed** |
 
@@ -114,11 +116,17 @@ After consumer retries, inspect table `dead_letters` and topic `orders.order-cre
 ```bash
 npm ci
 npm test -- --runInBand
+npm run test:integration
 npm run lint
 npm run build
 ```
 
-Unit tests cover outbox publish/fail marking, order+outbox transactional create, consumer idempotency, retry→DLQ, and fulfillment transitions. Full broker/DB integration smoke is left to Compose + manual curl in this MVP (honest scope).
+What CI runs today:
+
+- **Unit tests** (`npm test`) — outbox publish/fail marking, order+outbox transactional create, consumer idempotency, retry→DLQ, and fulfillment transitions.
+- **“Integration” tests** (`npm run test:integration`) — in-process critical path (create → outbox → consume → confirm, plus duplicate suppression and DLQ) using **in-memory fakes**. They do **not** start Kafka, Redpanda, or Postgres. The job name in GitHub Actions means “wired critical path,” not broker/DB coverage.
+
+Full broker/DB smoke remains Compose + manual curl in this MVP (honest scope). Real Testcontainers / Compose-backed CI integration is explicitly **Next**.
 
 ## Security
 
@@ -131,8 +139,10 @@ Unit tests cover outbox publish/fail marking, order+outbox transactional create,
 
 - Outbox relay is **polling**, not CDC.
 - Consumer retries are **in-process**, not a delayed retry topic.
-- TypeORM `synchronize` is for demo bootstrapping — replace with migrations before any real deploy.
+- TypeORM `synchronize` is **on by default** for demo bootstrapping (`TYPEORM_SYNC` unset or not `false`) — replace with migrations before any real deploy; this is a known MVP limitation, not production schema management.
+- CI “integration” tests are mocked/faked — a green badge does **not** mean Kafka or Postgres ran in CI.
 - Redis cache is optional; correctness does not depend on it.
+- `GET /health` is liveness-style (HTTP 200 even if Kafka is down) — not a readiness probe.
 - No Prometheus/Grafana dashboards and **no invented SLOs or traffic metrics**.
 - Single bounded context (order create → confirm); payments/inventory are out of scope.
 
